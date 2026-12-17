@@ -30,6 +30,12 @@
 class Ai1wm_Debug_Database_Check_Client extends Ai1wm_Database_Mysqli {
 
 	private $driver;
+	private $fold_names;
+	private $site_prefix;
+	private $foreign_prefixes   = array();
+	private $options_configured = false;
+	private $last_row;
+	private $key_order;
 	private $observing = false;
 	private $position;
 	private $prepared;
@@ -44,7 +50,7 @@ class Ai1wm_Debug_Database_Check_Client extends Ai1wm_Database_Mysqli {
 	public static function create() {
 		global $wpdb;
 
-		if ( ! ( $wpdb->dbh instanceof mysqli ) || ! preg_match( '/^[a-zA-Z0-9_]+$/D', $wpdb->base_prefix ) ||
+		if ( 'wpdb' !== get_class( $wpdb ) || ! ( $wpdb->dbh instanceof mysqli ) || ! preg_match( '/^[a-zA-Z0-9_]+$/D', $wpdb->base_prefix ) ||
 			$wpdb->base_prefix !== $wpdb->prefix || false !== strpos( $wpdb->dbname, '`' ) ) {
 			throw new Ai1wm_Debug_Database_Check_Exception( 'Use a single site with a WordPress prefix and the standard MySQL or MariaDB connection.' );
 		}
@@ -55,8 +61,10 @@ class Ai1wm_Debug_Database_Check_Client extends Ai1wm_Database_Mysqli {
 		}
 
 		// Both native drivers use the same MySQLi export methods. The MariaDB override is import-only.
-		$client         = new self( $wpdb );
-		$client->driver = $driver;
+		$client              = new self( $wpdb );
+		$client->driver      = $driver;
+		$client->fold_names  = (bool) $client->get_lower_case_table_names();
+		$client->site_prefix = $client->table_name( ai1wm_table_prefix() );
 		return $client;
 	}
 
@@ -67,7 +75,7 @@ class Ai1wm_Debug_Database_Check_Client extends Ai1wm_Database_Mysqli {
 	 * @return boolean
 	 */
 	public static function valid_identifier( $name ) {
-		return is_string( $name ) && '' !== $name && false === strpos( $name, '`' ) &&
+		return ( is_string( $name ) || is_int( $name ) ) && '' !== $name && false === strpos( $name, '`' ) &&
 			! preg_match( '/[\x00-\x1f\x7f]/', $name ) && 1 === preg_match( '//u', $name );
 	}
 
@@ -78,8 +86,9 @@ class Ai1wm_Debug_Database_Check_Client extends Ai1wm_Database_Mysqli {
 	 * @return string
 	 */
 	public static function identifier( $name ) {
+		// PHP turns a numeric column name into an integer when used as an array key.
 		if ( ! self::valid_identifier( $name ) ) {
-			throw new Ai1wm_Debug_Database_Check_Exception( 'A table or key name is incompatible with the installed exporter.' );
+			throw new Ai1wm_Debug_Database_Check_Table_Exception( 'A table or key name is incompatible with the installed exporter.' );
 		}
 		return '`' . $name . '`';
 	}
@@ -129,12 +138,25 @@ class Ai1wm_Debug_Database_Check_Client extends Ai1wm_Database_Mysqli {
 		if ( "SET SESSION sql_mode = ''" !== $input && ! preg_match( '/^(?:SELECT|SHOW) /i', $input ) ) {
 			throw new Ai1wm_Debug_Database_Check_Exception( 'The check stopped before an unexpected database operation.' );
 		}
+		// The exporter's late lookup orders its inner page only. The continuation
+		// key must also be the last row of the outer result.
+		if ( $this->observing && $this->key_order ) {
+			$suffix = ') AS t2 USING (' . $this->key_order . ')';
+			if ( substr( $input, -strlen( $suffix ) ) === $suffix ) {
+				$input .= ' ORDER BY ' . $this->key_order;
+			}
+		}
 		try {
 			$result = @mysqli_query( $this->connection(), $input, $mode );
 		} catch ( Throwable $error ) {
 			$result = false;
 		}
 		if ( false === $result ) {
+			// A table-level read error need not stop checks on independent tables.
+			$errno = mysqli_errno( $this->connection() );
+			if ( in_array( $errno, array( 1016, 1030, 1034, 1035, 1054, 1109, 1142, 1143, 1146, 1194, 1195, 1286, 1347, 1356, 1449, 1812, 1932 ), true ) ) {
+				throw new Ai1wm_Debug_Database_Check_Table_Exception( 'Table could not be read. Check permissions and table integrity. Database error ' . $errno . '.' );
+			}
 			throw new Ai1wm_Debug_Database_Check_Exception( 'The database could not read the export data. Check database permissions, table integrity and read limits.' );
 		}
 		return $result;
@@ -157,44 +179,106 @@ class Ai1wm_Debug_Database_Check_Client extends Ai1wm_Database_Mysqli {
 	}
 
 	/**
-	 * List export tables in order and record the inventory for resumed checks
+	 * Match the server's table name rules without changing identifiers in SQL.
+	 *
+	 * @param  string $name
+	 * @return string
+	 */
+	public function table_name( $name ) {
+		return $this->fold_names ? strtolower( $name ) : $name;
+	}
+
+	/**
+	 * The export prefix can include another WordPress install on a shared database.
+	 * Only this site's own tables are candidates for removal.
+	 *
+	 * @param  string $table
+	 * @return boolean
+	 */
+	public function is_site_table( $table ) {
+		$table = $this->table_name( $table );
+		if ( 0 !== strpos( $table, $this->site_prefix ) ) {
+			return false;
+		}
+		foreach ( $this->foreign_prefixes as $prefix ) {
+			if ( 0 === strpos( $table, $prefix ) ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * List base tables before views, as the exporter does. Keep unsupported names
+	 * out of the exporter's SQL and report them separately.
 	 *
 	 * @param  boolean $include_extra
 	 * @return array
 	 */
 	public function catalog( $include_extra ) {
-		$prefix = ai1wm_table_prefix();
-		foreach ( array_unique( array( $prefix, 'wbk_', 'civicrm_' ) ) as $filter ) {
-			$this->add_table_prefix_filter( $filter );
-		}
-		$site = $this->get_tables();
-		if ( ! in_array( $prefix . 'options', $site, true ) ) {
-			throw new Ai1wm_Debug_Database_Check_Exception( 'The site options table is missing from the export inventory.' );
-		}
+		$site                   = $views = $extra = $extra_views = $skipped = array();
+		$prefixes               = array_unique( array( $this->site_prefix, 'wbk_', 'civicrm_' ) );
+		$this->foreign_prefixes = array();
+		$core_tables            = $this->wpdb->tables( 'all', false );
 
-		// Keep the normal export order. Other tables may belong to a different site on shared databases.
-		$extra = array();
-		$views = $this->get_views();
 		foreach ( $this->read( 'SHOW FULL TABLES' ) as $row ) {
 			list( $table, $type ) = array_values( $row );
-			if ( ! in_array( $table, $site, true ) && in_array( $type, array( 'BASE TABLE', 'VIEW' ), true ) ) {
-				$extra[] = $table;
-				if ( $include_extra && 'VIEW' === $type ) {
-					$views[] = $table;
+			if ( ! in_array( $type, array( 'BASE TABLE', 'VIEW' ), true ) ) {
+				continue;
+			}
+			$name      = $this->table_name( $table );
+			$in_export = false;
+			foreach ( $prefixes as $prefix ) {
+				if ( 0 === strpos( $name, $prefix ) ) {
+					$in_export = true;
+					break;
 				}
 			}
+
+			// A core table with a longer prefix can identify a second installation,
+			// even if this account cannot see that installation's options table.
+			if ( 0 === strpos( $name, $this->site_prefix ) ) {
+				$suffix = substr( $name, strlen( $this->site_prefix ) );
+				if ( ! in_array( $suffix, $core_tables, true ) ) {
+					foreach ( $core_tables as $core ) {
+						if ( substr( $suffix, -strlen( $core ) ) === $core ) {
+							$prefix                            = substr( $name, 0, -strlen( $core ) );
+							$this->foreign_prefixes[ $prefix ] = $prefix;
+						}
+					}
+				}
+			}
+
+			if ( ! self::valid_identifier( $table ) ) {
+				if ( $in_export || $include_extra ) {
+					$skipped[] = wp_check_invalid_utf8( $table, true );
+				}
+				continue;
+			}
+			if ( ! $in_export ) {
+				$extra[] = $table;
+				if ( 'VIEW' === $type ) {
+					$extra_views[] = $table;
+				}
+			} elseif ( 'VIEW' === $type ) {
+				$views[] = $table;
+			} else {
+				$site[] = $table;
+			}
 		}
-		$tables = $include_extra ? array_merge( $site, $extra ) : $site;
-		foreach ( $tables as $table ) {
-			self::identifier( $table );
-		}
-		$this->views = $views;
+		$site        = array_merge( $site, $views );
+		$tables      = $include_extra ? array_merge( $site, $extra ) : $site;
+		$this->views = $include_extra ? array_merge( $views, $extra_views ) : $views;
 		$this->set_tables( $tables );
+		if ( ! $tables ) {
+			throw new Ai1wm_Debug_Database_Check_Exception( 'No readable export tables were found.' );
+		}
 		return array(
-			'tables' => $tables,
-			'site'   => $site,
-			'extra'  => count( $extra ),
-			'stamp'  => hash( 'sha256', serialize( array( AI1WM_VERSION, $tables, $views, count( $site ) ) ) ),
+			'tables'  => $tables,
+			'site'    => $site,
+			'extra'   => count( $extra ),
+			'skipped' => $skipped,
+			'stamp'   => hash( 'sha256', serialize( array( AI1WM_VERSION, $tables, $this->views, $skipped, count( $site ) ) ) ),
 		);
 	}
 
@@ -223,19 +307,33 @@ class Ai1wm_Debug_Database_Check_Client extends Ai1wm_Database_Mysqli {
 		$this->set_reserved_column_prefixes( $reserved );
 		$exclude = array( AI1WM_STATUS, AI1WM_SECRET_KEY, AI1WM_AUTH_USER, AI1WM_AUTH_PASSWORD, AI1WM_AUTH_HEADER, AI1WM_BACKUPS_LABELS, AI1WM_SITES_LINKS );
 		$this->set_table_where_query( $options, self::identifier( 'option_name' ) . " NOT IN ('" . implode( "', '", array_map( array( $this, 'escape' ), $exclude ) ) . "')" );
-		$columns = $this->get_column_names( $options );
+		$this->set_table_prefix_columns( $options, array( 'option_name' ) );
+		$this->set_table_prefix_columns( $prefix . 'usermeta', array( 'meta_key' ) );
+	}
+
+	/**
+	 * Load the options projection only when the exporter reaches that table.
+	 *
+	 * @param  string $table_name
+	 * @return array|null
+	 */
+	public function get_table_select_columns( $table_name ) {
+		if ( $this->options_configured || $this->table_name( $table_name ) !== $this->site_prefix . 'options' ) {
+			return parent::get_table_select_columns( $table_name );
+		}
+		$columns = $this->get_column_names( $table_name );
 		if ( ! isset( $columns['option_name'], $columns['option_value'] ) ) {
-			throw new Ai1wm_Debug_Database_Check_Exception( 'Unexpected columns in the options table.' );
+			throw new Ai1wm_Debug_Database_Check_Table_Exception( 'Unexpected columns in the options table.' );
 		}
 		foreach ( $columns as $name ) {
 			if ( ! preg_match( '/^[a-zA-Z0-9_]+$/D', $name ) ) {
-				throw new Ai1wm_Debug_Database_Check_Exception( 'Unsupported column name in the options table.' );
+				throw new Ai1wm_Debug_Database_Check_Table_Exception( 'Unsupported column name in the options table.' );
 			}
 		}
 		$columns['option_value'] = sprintf( "(CASE WHEN option_name = '%s' THEN 'a:0:{}' WHEN (option_name = '%s' OR option_name = '%s') THEN '' ELSE option_value END) AS option_value", AI1WM_ACTIVE_PLUGINS, AI1WM_ACTIVE_TEMPLATE, AI1WM_ACTIVE_STYLESHEET );
-		$this->set_table_select_columns( $options, $columns );
-		$this->set_table_prefix_columns( $options, array( 'option_name' ) );
-		$this->set_table_prefix_columns( $prefix . 'usermeta', array( 'meta_key' ) );
+		$this->set_table_select_columns( $table_name, $columns );
+		$this->options_configured = true;
+		return parent::get_table_select_columns( $table_name );
 	}
 
 	/**
@@ -245,10 +343,8 @@ class Ai1wm_Debug_Database_Check_Client extends Ai1wm_Database_Mysqli {
 	 * @return array
 	 */
 	protected function get_primary_keys( $table_name ) {
-		$keys = parent::get_primary_keys( $table_name );
-		foreach ( $keys as $key ) {
-			self::identifier( $key );
-		}
+		$keys            = parent::get_primary_keys( $table_name );
+		$this->key_order = implode( ', ', array_map( array( __CLASS__, 'identifier' ), $keys ) );
 		return $keys;
 	}
 
@@ -289,6 +385,9 @@ class Ai1wm_Debug_Database_Check_Client extends Ai1wm_Database_Mysqli {
 		if ( $this->observing ) {
 			$this->prepared = $this->position;
 			$this->values[] = $value;
+			if ( count( $this->values ) === count( $this->current ) ) {
+				$this->last_row = $this->current;
+			}
 		}
 		return $value;
 	}
@@ -304,6 +403,7 @@ class Ai1wm_Debug_Database_Check_Client extends Ai1wm_Database_Mysqli {
 	 * @return boolean
 	 */
 	public function run_export( $path, &$bytes, &$index, &$offset, &$rows ) {
+		$this->last_row  = null;
 		$this->observing = true;
 		$this->position  =& $offset;
 		try {
@@ -391,7 +491,7 @@ class Ai1wm_Debug_Database_Check_Client extends Ai1wm_Database_Mysqli {
 	public function format_insert( $format, $row ) {
 		$values = array();
 		foreach ( $row as $key => $value ) {
-			$field = strtolower( $key );
+			$field = strtolower( (string) $key );
 			if ( ! isset( $format['types'][ $field ] ) ) {
 				throw new Ai1wm_Debug_Database_Check_Exception( 'The table columns changed during this check. Run a fresh check.' );
 			}
@@ -417,7 +517,7 @@ class Ai1wm_Debug_Database_Check_Client extends Ai1wm_Database_Mysqli {
 	}
 
 	/**
-	 * Use a single integer primary key for continuation when available
+	 * Use the same filters, projection and ordering for both continuation modes.
 	 *
 	 * @param  string $table
 	 * @return array
@@ -425,20 +525,101 @@ class Ai1wm_Debug_Database_Check_Client extends Ai1wm_Database_Mysqli {
 	public function batch_plan( $table ) {
 		$keys   = $this->get_primary_keys( $table );
 		$types  = $this->get_column_types( $table );
-		$first  = isset( $keys[0] ) ? $keys[0] : '';
-		$type   = isset( $types[ strtolower( $first ) ] ) ? $types[ strtolower( $first ) ] : '';
 		$select = $this->get_table_select_columns( $table );
-		$seek   = 1 === count( $keys ) && preg_match( '/^(tinyint|smallint|mediumint|int|bigint)\b/i', $type ) &&
-			( ! $select || in_array( $first, $select, true ) );
 		$where  = $this->get_table_where_query( $table ) ?: '1';
-		$order  = $keys ? implode( ', ', array_map( array( __CLASS__, 'identifier' ), $keys ) ) : '1';
+		$order  = $keys ? $this->key_order : '1';
 		$fields = $select ? implode( ', ', $select ) : '*';
+		$from   = ' FROM ' . self::identifier( $table ) . " WHERE ($where)";
 		return array(
 			'format' => $this->insert_format( $table, $types ),
-			'query'  => "SELECT $fields FROM " . self::identifier( $table ) . " WHERE ($where)",
+			'query'  => "SELECT $fields" . $from,
+			'from'   => $from,
+			'where'  => $where,
 			'order'  => $order,
-			'seek'   => $seek ? $first : null,
+			'keys'   => $keys,
 			'stamp'  => hash( 'sha256', serialize( array( $keys, $types, $select, $where ) ) ),
 		);
+	}
+
+	/**
+	 * Save the last primary key instead of counting past potentially deleted rows.
+	 * When no safe key is available, retain only the boundary hash and row count.
+	 */
+	public function remember_position( &$state, $plan, $row = null ) {
+		if ( null === $row ) {
+			$row = $this->last_row;
+		}
+		$state['plan'] = $plan['stamp'];
+		unset( $state['after'], $state['boundary'] );
+		$values = array();
+		$length = 0;
+		if ( $this->is_site_table( $this->tables[ $state['index'] ] ) ) {
+			foreach ( $plan['keys'] as $key ) {
+				$type = $plan['format']['types'][ strtolower( $key ) ];
+				if ( ! isset( $row[ $key ] ) || ! preg_match( '/^(?:tinyint|smallint|mediumint|int|bigint|decimal|char|varchar|binary|varbinary)\b/i', $type ) ) {
+					break;
+				}
+				$values[] = base64_encode( (string) $row[ $key ] );
+				$length  += strlen( $row[ $key ] );
+			}
+		}
+		if ( $values && count( $values ) === count( $plan['keys'] ) && $length <= 8192 ) {
+			$state['after'] = $values;
+		} else {
+			$state['boundary'] = hash( 'sha256', serialize( $row ) );
+		}
+	}
+
+	/**
+	 * Return a lexicographic primary-key predicate or verify an offset boundary.
+	 * Never silently continue past a missing or changed boundary.
+	 *
+	 * @return string
+	 */
+	public function resume_condition( $plan, $state ) {
+		if ( ! $state['row'] ) {
+			return '';
+		}
+		if ( ! isset( $state['plan'] ) || $state['plan'] !== $plan['stamp'] ) {
+			throw new Ai1wm_Debug_Database_Check_Table_Exception( 'Table structure changed. Run a new check.' );
+		}
+		if ( isset( $state['after'] ) && count( $state['after'] ) === count( $plan['keys'] ) ) {
+			$values = array();
+			foreach ( $plan['keys'] as $index => $key ) {
+				$value = base64_decode( $state['after'][ $index ], true );
+				$type  = $plan['format']['types'][ strtolower( $key ) ];
+				if ( false === $value ) {
+					throw new Ai1wm_Debug_Database_Check_Exception( 'Invalid row position. Start a fresh check.' );
+				}
+				if ( preg_match( '/^(?:tinyint|smallint|mediumint|int|bigint|decimal)\b/i', $type ) && preg_match( '/^-?[0-9]+(?:\.[0-9]+)?$/D', $value ) ) {
+					$values[] = $value;
+				} elseif ( preg_match( '/^(?:binary|varbinary)\b/i', $type ) ) {
+					$values[] = "X'" . bin2hex( $value ) . "'";
+				} else {
+					$values[] = "'" . $this->escape( $value ) . "'";
+				}
+			}
+			return '(' . $plan['order'] . ') > (' . implode( ', ', $values ) . ')';
+		}
+		$previous = $this->read( $plan['query'] . ' ORDER BY ' . $plan['order'] . ' LIMIT ' . ( $state['row'] - 1 ) . ', 1' );
+		if ( ! isset( $previous[0], $state['boundary'] ) || hash( 'sha256', serialize( $previous[0] ) ) !== $state['boundary'] ) {
+			throw new Ai1wm_Debug_Database_Check_Table_Exception( 'Rows changed while checking this table. Run a new check when the table is stable.' );
+		}
+		if ( ! empty( $state['population'] ) ) {
+			$this->verify_population( $plan, $state );
+		}
+		return '';
+	}
+
+	/**
+	 * Duplicate rows without keys can have identical boundary hashes.
+	 */
+	public function verify_population( $plan, &$state ) {
+		$result = $this->read( 'SELECT COUNT(*) AS total' . $plan['from'] );
+		$total  = $result[0]['total'];
+		if ( isset( $state['population'] ) && $state['population'] !== $total ) {
+			throw new Ai1wm_Debug_Database_Check_Table_Exception( 'Row count changed during this check. Run a new check when the table is stable.' );
+		}
+		$state['population'] = $total;
 	}
 }

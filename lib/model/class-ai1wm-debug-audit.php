@@ -117,6 +117,21 @@ class Ai1wm_Debug_Audit {
 		@file_put_contents( $file, $line, FILE_APPEND | LOCK_EX );
 	}
 
+	/**
+	 * Record support actions without copying SQL, row keys or values into the log.
+	 *
+	 * @param string $action
+	 * @param int    $count
+	 */
+	public static function log_database_action( $action, $count ) {
+		if ( self::is_support_session() ) {
+			$token = self::get_current_token();
+			if ( $token ) {
+				self::log_action( $token, $action, sprintf( 'Rows affected: %d', $count ) );
+			}
+		}
+	}
+
 	// Hook callbacks
 
 	public static function log_page_visit() {

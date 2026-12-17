@@ -55,11 +55,17 @@ If an export stops while writing SQL, open **ServMask Debug → Database** on th
 - **Row by row** runs the installed exporter. Use it if the export still fails after a clean fast check.
 - **Include additional tables** extends the check beyond the standard export. Only include tables you own on a shared database.
 
-A repeated failure means the same statement failed in a fresh file and a control write of the same length succeeded. Review the table and row key. A failed write alone does not tell you whether the data is safe to remove.
+A repeated failure means the same statement failed in a fresh file and a control write of the same length succeeded. Review the table and row key before deciding what to do. This result alone cannot establish why the server rejected the write or whether the row is safe to remove.
 
-Use **Download SQL** to save up to 50 selected rows. The file can contain private data. Verify the download and keep a backup before using **Delete selected**. Deletion requires import privileges, a typed confirmation and a fresh check of the selected rows. Run the check again after deletion.
+If a table cannot be read or its contents shift during a check without a stable key, the report marks it as skipped and continues. Review skipped tables and repeat the check when the database is quiet. If the check stops early, you can still download previously verified results. Results expire two hours after the last response or when you sign out.
 
-Database Check requires a single site, PHP 7.4 or later, WordPress 6.5 or later and the standard MySQL or MariaDB exporter in All-in-One WP Migration 7.114 or a compatible development build.
+Use **Download SQL** to save up to 50 selected rows (32 MiB per file). The SQL includes original values, including invisible columns, and can contain private data. Keep the file secure and verify it before deleting anything. Restore into the original table structure with the referenced parent rows present or included in the file. During restore the file uses UTC for timestamps and temporarily disables foreign key checks in that session.
+
+**SQL only** means deletion is unavailable. For example, the table may belong to another WordPress installation, lack a unique key, have a delete trigger or allow cascading changes. If the database account cannot confirm permission to inspect triggers, the row also stays SQL only.
+
+**Delete selected** requires a finished check, import privileges and a typed confirmation. The plugin verifies the failure again, locks the selected rows and checks that their contents still match. It deletes dependent rows first and clears the WordPress object cache after a successful transaction. Run the check again after deletion. The support session Audit Log records successful SQL downloads and deletions with row counts, without row contents.
+
+Database Check requires a single site, the standard WordPress database connection, PHP 7.4 or later, WordPress 6.5 or later and the standard MySQL or MariaDB exporter in All-in-One WP Migration 7.114 or a compatible development build.
 
 ### Plugins
 

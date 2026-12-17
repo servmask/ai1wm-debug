@@ -51,9 +51,17 @@ class Ai1wm_Debug_Database_Check_File {
 			throw new Ai1wm_Debug_Database_Check_Exception( 'Cannot open database.sql. Check storage permissions and free space.' );
 		}
 		@fclose( $handle );
-		if ( ! @chmod( $this->path, 0600 ) ) {
-			$this->discard();
-			throw new Ai1wm_Debug_Database_Check_Exception( 'Could not make the temporary database file private.' );
+		// Some hosts disable chmod. A private parent directory also protects its contents.
+		if ( function_exists( 'chmod' ) ) {
+			@chmod( $this->path, 0600 );
+		}
+		if ( '/' === DIRECTORY_SEPARATOR ) {
+			$dir_mode  = @fileperms( $this->dir );
+			$file_mode = @fileperms( $this->path );
+			if ( ( false === $dir_mode || ( $dir_mode & 0077 ) ) && ( false === $file_mode || ( $file_mode & 0077 ) ) ) {
+				$this->discard();
+				throw new Ai1wm_Debug_Database_Check_Exception( 'Could not make the temporary database file private.' );
+			}
 		}
 	}
 
@@ -97,6 +105,22 @@ class Ai1wm_Debug_Database_Check_File {
 	 * Report any failure to remove the temporary output
 	 */
 	public function close() {
+		if ( $this->discard() ) {
+			return;
+		}
+
+		// An exception trace can retain the exporter's handle on Windows or NFS.
+		// Only close streams belonging to this request's unique file.
+		if ( function_exists( 'get_resources' ) ) {
+			// phpcs:ignore PHPCompatibility.FunctionUse.NewFunctions.get_resourcesFound -- guarded by function_exists above.
+			foreach ( get_resources( 'stream' ) as $stream ) {
+				$info = stream_get_meta_data( $stream );
+				if ( isset( $info['uri'] ) && $this->path === $info['uri'] ) {
+					@fclose( $stream );
+				}
+			}
+		}
+		clearstatcache( true, $this->path );
 		if ( ! $this->discard() ) {
 			throw new Ai1wm_Debug_Database_Check_Exception( 'The temporary write check could not be cleaned up. Check the dbcheck directory in AI1WM storage.' );
 		}

@@ -66,6 +66,7 @@ class Ai1wm_Debug_Ajax_Controller {
 			wp_send_json( array( 'error' => 'Unexpected output prevented a clean SQL download. Check the PHP error log.' ) );
 		}
 
+		Ai1wm_Debug_Audit::log_database_action( 'database_rows_downloaded', count( $_POST['rows'] ) );
 		nocache_headers();
 		header( 'Cache-Control: private, no-store, max-age=0' );
 		header( 'X-Content-Type-Options: nosniff' );
@@ -82,7 +83,9 @@ class Ai1wm_Debug_Ajax_Controller {
 	 * Delete confirmed rows after rechecking their contents (AJAX)
 	 */
 	public static function delete_database_rows() {
-		wp_send_json( self::database_request( 'delete' ) );
+		$result = self::database_request( 'delete' );
+		Ai1wm_Debug_Audit::log_database_action( 'database_rows_deleted', $result['deleted'] );
+		wp_send_json( $result );
 	}
 
 	/**

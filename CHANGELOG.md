@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Database Check identifies rows that repeatedly fail to write during a database export. Administrators can download selected rows as SQL and review eligible rows before deleting them.
+- Database Check identifies rows that repeatedly fail to write during a database export, flags skipped tables and retains earlier findings if a check stops. Administrators can download selected rows as SQL and review eligible rows before deleting them. The Audit Log records downloads and deletions made during support sessions.
 
 ## [1.0.0] - 2026-05-25
 

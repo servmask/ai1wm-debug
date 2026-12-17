@@ -54,10 +54,11 @@ class Ai1wm_Debug_Database_Check_Batch {
 	/**
 	 * Check groups of INSERT statements until the current request reaches a limit
 	 *
-	 * @return array
+	 * @param array $issues Findings collected before any later error
 	 */
-	public function run() {
-		$state =& $this->state;
+	public function run( &$issues ) {
+		$state        =& $this->state;
+		$this->issues =& $issues;
 		try {
 			$this->writer->write( $this->client->export_header() );
 			do {
@@ -69,14 +70,6 @@ class Ai1wm_Debug_Database_Check_Batch {
 				}
 				if ( ! $this->client->is_view( $table ) ) {
 					$plan = $this->client->batch_plan( $table );
-					if ( $state['all'] && ! in_array( $table, $this->catalog['site'], true ) ) {
-						// Keep keys from other sites out of the cursor.
-						$plan['seek'] = null;
-					}
-					if ( isset( $state['plan'] ) && $state['plan'] !== $plan['stamp'] ) {
-						throw new Ai1wm_Debug_Database_Check_Exception( 'The table structure changed. Run a fresh check.' );
-					}
-					$state['plan'] = $plan['stamp'];
 					while ( ! $this->page( $table, $plan ) ) {
 						if ( $this->pause() ) {
 							break 2;
@@ -87,17 +80,19 @@ class Ai1wm_Debug_Database_Check_Batch {
 					}
 				}
 				++$state['index'];
-				$state['row'] = 0;
-				unset( $state['after'], $state['plan'] );
+				Ai1wm_Debug_Database_Check::reset_position( $state );
 			} while ( isset( $this->catalog['tables'][ $state['index'] ] ) && ! $this->pause() );
 		} catch ( Throwable $error ) {
-			$this->writer->close();
+			$this->finish();
 			throw $error;
 		}
+		$this->finish();
+	}
+
+	private function finish() {
+		$this->state['writes'] += $this->writer->writes;
+		$this->state['splits'] += $this->writer->splits;
 		$this->writer->close();
-		$state['writes'] += $this->writer->writes;
-		$state['splits'] += $this->writer->splits;
-		return $this->issues;
 	}
 
 	private function pause() {
@@ -117,12 +112,9 @@ class Ai1wm_Debug_Database_Check_Batch {
 		$limit  = max( 1, min( 1000, (int) AI1WM_MAX_SELECT_RECORDS ) );
 		$query  = $plan['query'];
 		$offset = $state['row'];
-		if ( null !== $plan['seek'] && isset( $state['after'] ) ) {
-			// Keep BIGINT cursors as decimal strings so they cannot overflow a PHP integer.
-			if ( ! is_string( $state['after'] ) || ! preg_match( '/^-?[0-9]{1,20}$/D', $state['after'] ) ) {
-				throw new Ai1wm_Debug_Database_Check_Exception( 'Invalid row position. Start a fresh check.' );
-			}
-			$query .= ' AND ' . Ai1wm_Debug_Database_Check_Client::identifier( $plan['seek'] ) . ' > ' . $state['after'];
+		$after  = $this->client->resume_condition( $plan, $state );
+		if ( '' !== $after ) {
+			$query .= ' AND ' . $after;
 			$offset = 0;
 		}
 		$query .= ' ORDER BY ' . $plan['order'] . ' LIMIT ' . (int) $offset . ', ' . $limit;
@@ -162,6 +154,9 @@ class Ai1wm_Debug_Database_Check_Batch {
 		}
 		$this->client->free_result( $result );
 		$this->report( $table );
+		if ( ! $end && isset( $state['boundary'] ) && ! isset( $state['population'] ) ) {
+			$this->client->verify_population( $plan, $state );
+		}
 		return $end;
 	}
 
@@ -177,14 +172,7 @@ class Ai1wm_Debug_Database_Check_Batch {
 		}
 		$state['row']   += $done;
 		$state['count'] += $done;
-		if ( null !== $plan['seek'] ) {
-			$value = isset( $rows[ $done - 1 ][ $plan['seek'] ] ) ? $rows[ $done - 1 ][ $plan['seek'] ] : null;
-			if ( null !== $value && preg_match( '/^-?[0-9]{1,20}$/D', (string) $value ) ) {
-				$state['after'] = (string) $value;
-			} else {
-				unset( $state['after'] );
-			}
-		}
+		$this->client->remember_position( $state, $plan, $rows[ $done - 1 ] );
 		if ( 0 === $state['row'] % AI1WM_MAX_TRANSACTION_QUERIES ) {
 			$this->writer->write( "COMMIT;\n" );
 		}

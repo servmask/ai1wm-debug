@@ -62,25 +62,25 @@
 				<button type="button" id="ai1wm-debug-check-stop" class="button" hidden>Cancel check</button>
 				<span id="ai1wm-debug-check-stage" role="status" aria-live="polite">Ready to check all export tables</span>
 			</div>
-			<progress id="ai1wm-debug-check-progress" aria-label="Tables checked" hidden></progress>
+			<progress id="ai1wm-debug-check-progress" aria-label="Tables processed" hidden></progress>
 			<div id="ai1wm-debug-check-summary" hidden>
-				<div><strong id="ai1wm-debug-check-tables">0</strong>Tables checked</div>
+				<div><strong id="ai1wm-debug-check-tables">0</strong>Tables processed</div>
 				<div><strong id="ai1wm-debug-check-count">0</strong>Rows checked</div>
 				<div><strong id="ai1wm-debug-check-hits">0</strong>Repeated failures</div>
 				<div><strong id="ai1wm-debug-check-other">0</strong>Other failures</div>
 				<div id="ai1wm-debug-check-work" hidden></div>
 			</div>
 			<div id="ai1wm-debug-check-details" hidden>
-				<h3>Rows with write errors</h3>
+				<h3>Check results</h3>
 				<div class="ai1wm-debug-check-scroll">
-					<table aria-label="Rows with write errors" class="widefat striped ai1wm-debug-table">
+					<table aria-label="Check results" class="widefat striped ai1wm-debug-table">
 						<thead>
 							<tr>
 								<th><input type="checkbox" id="ai1wm-debug-check-all" aria-label="Select all available rows" /></th>
 								<th>Table</th>
 								<th>Row key</th>
 								<th>Position</th>
-								<th>Write result</th>
+								<th>Result</th>
 							</tr>
 						</thead>
 						<tbody id="ai1wm-debug-check-rows"></tbody>

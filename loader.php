@@ -61,6 +61,10 @@ if ( defined( 'DOING_AJAX' ) && DOING_AJAX && ! is_multisite() && PHP_VERSION_ID
 
 	require_once AI1WM_DEBUG_MODEL_PATH .
 		DIRECTORY_SEPARATOR .
+		'class-ai1wm-debug-database-check-table-exception.php';
+
+	require_once AI1WM_DEBUG_MODEL_PATH .
+		DIRECTORY_SEPARATOR .
 		'class-ai1wm-debug-database-check-file.php';
 
 	require_once AI1WM_DEBUG_MODEL_PATH .
