@@ -306,6 +306,9 @@ class Ai1wm_Debug_Main_Controller {
 	 */
 	public function router() {
 		add_action( 'wp_ajax_ai1wm_debug_get_database_tables', 'Ai1wm_Debug_Ajax_Controller::get_database_tables' );
+		add_action( 'wp_ajax_ai1wm_debug_check_database', 'Ai1wm_Debug_Ajax_Controller::check_database' );
+		add_action( 'wp_ajax_ai1wm_debug_download_database_rows', 'Ai1wm_Debug_Ajax_Controller::download_database_rows' );
+		add_action( 'wp_ajax_ai1wm_debug_delete_database_rows', 'Ai1wm_Debug_Ajax_Controller::delete_database_rows' );
 		add_action( 'wp_ajax_ai1wm_debug_get_log_files', 'Ai1wm_Debug_Ajax_Controller::get_log_files' );
 		add_action( 'wp_ajax_ai1wm_debug_read_log', 'Ai1wm_Debug_Ajax_Controller::read_log' );
 		add_action( 'wp_ajax_ai1wm_debug_download_report', 'Ai1wm_Debug_Ajax_Controller::download_report' );

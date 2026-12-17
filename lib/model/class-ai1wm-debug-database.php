@@ -93,6 +93,29 @@ class Ai1wm_Debug_Database {
 	}
 
 	/**
+	 * Check whether this user can test database exports
+	 *
+	 * @return boolean
+	 */
+	public static function can_check() {
+		return PHP_VERSION_ID >= 70400 && ! is_multisite() && ai1wm_debug_is_ai1wm_active()
+			&& current_user_can( 'manage_options' ) && current_user_can( 'ai1wm_export_site' );
+	}
+
+	/**
+	 * Check whether the installed exporter supports Database Check
+	 *
+	 * @return boolean
+	 */
+	public static function supports_check() {
+		return defined( 'AI1WM_VERSION' ) && in_array( AI1WM_VERSION, array( '7.114', 'develop' ), true )
+			&& version_compare( $GLOBALS['wp_version'], '6.5', '>=' )
+			&& class_exists( 'Ai1wm_Database_Mysqli' ) && class_exists( 'Ai1wm_Database_Mariadb' )
+			&& class_exists( 'Ai1wm_Database_Utility' ) && defined( 'AI1WM_STORAGE_PATH' )
+			&& defined( 'AI1WM_DATABASE_NAME' ) && function_exists( 'ai1wm_write' );
+	}
+
+	/**
 	 * Get table listing (called via AJAX for performance)
 	 *
 	 * @return array

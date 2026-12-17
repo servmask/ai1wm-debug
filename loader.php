@@ -53,6 +53,37 @@ require_once AI1WM_DEBUG_MODEL_PATH .
 	DIRECTORY_SEPARATOR .
 	'class-ai1wm-debug-database.php';
 
+// Database export checks run only in single-site admin AJAX requests.
+if ( defined( 'DOING_AJAX' ) && DOING_AJAX && ! is_multisite() && PHP_VERSION_ID >= 70400 ) {
+	require_once AI1WM_DEBUG_MODEL_PATH .
+		DIRECTORY_SEPARATOR .
+		'class-ai1wm-debug-database-check-exception.php';
+
+	require_once AI1WM_DEBUG_MODEL_PATH .
+		DIRECTORY_SEPARATOR .
+		'class-ai1wm-debug-database-check-table-exception.php';
+
+	require_once AI1WM_DEBUG_MODEL_PATH .
+		DIRECTORY_SEPARATOR .
+		'class-ai1wm-debug-database-check-file.php';
+
+	require_once AI1WM_DEBUG_MODEL_PATH .
+		DIRECTORY_SEPARATOR .
+		'class-ai1wm-debug-database-check-writer.php';
+
+	require_once AI1WM_DEBUG_MODEL_PATH .
+		DIRECTORY_SEPARATOR .
+		'class-ai1wm-debug-database-check-batch.php';
+
+	require_once AI1WM_DEBUG_MODEL_PATH .
+		DIRECTORY_SEPARATOR .
+		'class-ai1wm-debug-database-check-rows.php';
+
+	require_once AI1WM_DEBUG_MODEL_PATH .
+		DIRECTORY_SEPARATOR .
+		'class-ai1wm-debug-database-check.php';
+}
+
 require_once AI1WM_DEBUG_MODEL_PATH .
 	DIRECTORY_SEPARATOR .
 	'class-ai1wm-debug-plugins.php';
