@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Database Check identifies rows that repeatedly fail to write during a database export. Administrators can download selected rows as SQL and review eligible rows before deleting them.
+
 ## [1.0.0] - 2026-05-25
 
 First public release. Replaces `servmask-agent` and `servmask-client` as a single diagnostic and support access plugin for the All-in-One WP Migration ecosystem.
@@ -42,4 +48,5 @@ First public release. Replaces `servmask-agent` and `servmask-client` as a singl
 - `Referrer-Policy: no-referrer` on token login redirect.
 - Audit log sanitized against injection.
 
+[Unreleased]: https://github.com/servmask/ai1wm-debug/compare/1.0.0...HEAD
 [1.0.0]: https://github.com/servmask/ai1wm-debug/releases/tag/1.0.0

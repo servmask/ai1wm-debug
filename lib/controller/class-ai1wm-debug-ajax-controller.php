@@ -51,6 +51,109 @@ class Ai1wm_Debug_Ajax_Controller {
 	}
 
 	/**
+	 * Check a page of database export writes (AJAX)
+	 */
+	public static function check_database() {
+		wp_send_json( self::database_request( 'check' ) );
+	}
+
+	/**
+	 * Download the verified database rows as SQL (AJAX)
+	 */
+	public static function download_database_rows() {
+		$sql = self::database_request( 'download' );
+		if ( headers_sent() || ob_get_length() ) {
+			wp_send_json( array( 'error' => 'Unexpected output prevented a clean SQL download. Check the PHP error log.' ) );
+		}
+
+		nocache_headers();
+		header( 'Cache-Control: private, no-store, max-age=0' );
+		header( 'X-Content-Type-Options: nosniff' );
+		header( 'Content-Security-Policy: sandbox' );
+		header( 'Content-Type: application/sql' );
+		header( 'Content-Disposition: attachment; filename="database-check-' . gmdate( 'Ymd-His' ) . '.sql"' );
+		header( 'X-Database-Check-Bytes: ' . strlen( $sql ) );
+
+		echo $sql;
+		exit;
+	}
+
+	/**
+	 * Delete confirmed rows after rechecking their contents (AJAX)
+	 */
+	public static function delete_database_rows() {
+		wp_send_json( self::database_request( 'delete' ) );
+	}
+
+	/**
+	 * Validate the request and restore the database session after the operation
+	 *
+	 * @param  string $operation
+	 * @return array|string
+	 */
+	private static function database_request( $operation ) {
+		self::verify_request();
+
+		if ( ! isset( $_SERVER['REQUEST_METHOD'] ) || $_SERVER['REQUEST_METHOD'] !== 'POST' || ! Ai1wm_Debug_Database::can_check() ) {
+			wp_send_json( array( 'error' => 'Unauthorized' ) );
+		}
+
+		if ( $operation === 'delete' && ! current_user_can( 'ai1wm_import_site' ) ) {
+			wp_send_json( array( 'error' => 'Unauthorized' ) );
+		}
+
+		if ( ! Ai1wm_Debug_Database::supports_check() ) {
+			wp_send_json( array( 'error' => 'This check requires the supported All-in-One WP Migration exporter and WordPress 6.5 or newer.' ) );
+		}
+
+		// The database client extends a class loaded by All-in-One WP Migration.
+		require_once AI1WM_DEBUG_MODEL_PATH . DIRECTORY_SEPARATOR . 'class-ai1wm-debug-database-check-client.php';
+
+		$input  = wp_unslash( $_POST );
+		$mode   = null;
+		$result = null;
+		$error  = '';
+
+		// Do not mix PHP notices or raw database values with JSON or a SQL download.
+		$level = ob_get_level();
+		ob_start();
+		try {
+			$client = Ai1wm_Debug_Database_Check_Client::create();
+			$mode   = $client->use_export_mode();
+
+			switch ( $operation ) {
+				case 'check':
+					$result = Ai1wm_Debug_Database_Check::scan( $client, $input );
+					break;
+				case 'download':
+					$result = Ai1wm_Debug_Database_Check_Rows::download( $client, $input );
+					break;
+				case 'delete':
+					$result = Ai1wm_Debug_Database_Check_Rows::remove_rows( $client, $input );
+					break;
+			}
+		} catch ( Ai1wm_Debug_Database_Check_Exception $e ) {
+			$error = $e->getMessage();
+		} catch ( Throwable $e ) {
+			$error = 'The operation stopped unexpectedly. Check the PHP error log and run a fresh check before making changes.';
+		}
+
+		if ( $mode !== null ) {
+			$client->restore_mode( $mode );
+		}
+
+		while ( ob_get_level() > $level ) {
+			ob_end_clean();
+		}
+
+		if ( $error !== '' ) {
+			wp_send_json( array( 'error' => $error ) );
+		}
+
+		return $result;
+	}
+
+	/**
 	 * Get log file list (AJAX)
 	 */
 	public static function get_log_files() {

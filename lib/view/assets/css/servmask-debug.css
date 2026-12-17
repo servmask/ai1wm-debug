@@ -45,6 +45,97 @@
 	font-size: 12px;
 }
 
+/* Database write check */
+#ai1wm-debug-database-check [hidden] {
+	display: none !important;
+}
+
+.ai1wm-debug-check-body {
+	background: #fff;
+	border: 1px solid #c3c4c7;
+	padding: 15px;
+	overflow-wrap: anywhere;
+}
+
+.ai1wm-debug-check-controls {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	margin-top: 10px;
+}
+
+#ai1wm-debug-check-progress {
+	width: 100%;
+	height: 8px;
+	margin-top: 15px;
+}
+
+#ai1wm-debug-check-summary {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 12px;
+	background: #f6f7f7;
+	padding: 12px;
+	margin-top: 15px;
+}
+
+#ai1wm-debug-check-summary strong {
+	display: block;
+	font-size: 18px;
+	line-height: 1.5;
+	font-variant-numeric: tabular-nums;
+}
+
+#ai1wm-debug-check-work {
+	grid-column: 1 / -1;
+	border-top: 1px solid #dcdcde;
+	padding-top: 10px;
+}
+
+.ai1wm-debug-check-scroll {
+	max-height: 390px;
+	overflow: auto;
+}
+
+.ai1wm-debug-check-scroll table {
+	min-width: 600px;
+}
+
+.ai1wm-debug-check-scroll th {
+	position: sticky;
+	top: 0;
+	background: #fff;
+}
+
+.ai1wm-debug-check-scroll th:first-child {
+	width: 28px;
+}
+
+.ai1wm-debug-check-scroll th:last-child {
+	width: 35%;
+}
+
+#ai1wm-debug-check-confirm {
+	margin-top: 15px;
+	padding: 0 15px 15px;
+	border-left: 4px solid #d63638;
+	background: #fcf0f1;
+	overflow: auto;
+}
+
+#ai1wm-debug-check-review {
+	max-height: 170px;
+	overflow: auto;
+	font-family: monospace;
+}
+
+@media (max-width: 782px) {
+	#ai1wm-debug-check-summary {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+}
+
 /* Log viewer */
 .ai1wm-debug-log-viewer {
 	background: #1e1e1e;

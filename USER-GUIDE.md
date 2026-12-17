@@ -47,6 +47,20 @@ Click **Load Tables** to fetch the table listing (loaded separately because it c
 - **Autoloaded Options Size**: If this exceeds a few MB, it can slow down your site. Common culprit for slow imports.
 - **Non-prefixed Tables**: Tables not using your WordPress prefix may belong to other applications sharing the database. These are shown separately.
 
+#### Database Check
+
+If an export stops while writing SQL, open **ServMask Debug → Database** on the affected server and choose **Check database**. The check writes SQL to temporary files in the migration plugin’s storage directory. It leaves the source rows unchanged.
+
+- **Fast check** writes groups of statements and splits a failed group to narrow down the cause.
+- **Row by row** runs the installed exporter. Use it if the export still fails after a clean fast check.
+- **Include additional tables** extends the check beyond the standard export. Only include tables you own on a shared database.
+
+A repeated failure means the same statement failed in a fresh file and a control write of the same length succeeded. Review the table and row key. A failed write alone does not tell you whether the data is safe to remove.
+
+Use **Download SQL** to save up to 50 selected rows. The file can contain private data. Verify the download and keep a backup before using **Delete selected**. Deletion requires import privileges, a typed confirmation and a fresh check of the selected rows. Run the check again after deletion.
+
+Database Check requires a single site, PHP 7.4 or later, WordPress 6.5 or later and the standard MySQL or MariaDB exporter in All-in-One WP Migration 7.114 or a compatible development build.
+
 ### Plugins
 
 Lists all plugins and themes on your site, with special attention to the AI1WM ecosystem.
